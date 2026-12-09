@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Voice</title>
+  <link rel="stylesheet" href="voice.css?v=0.6.1">
+</head>
+<body>
+  <div id="results" class="results hidden">
+    <div class="rhead"><div id="rquery" class="rquery"></div><div id="searches" class="searches"></div></div>
+    <div class="cardview"><div id="cards" class="cards"></div></div>
+    <div id="detail" class="detail"><div id="dtitle" class="dtitle"></div><div id="chips" class="chips"></div></div>
+  </div>
+  <div id="pill" class="pill hidden">
+    <canvas id="bars" width="300" height="84"></canvas>
+    <div id="text" class="text"><span id="said"></span><span id="hint" class="hint"></span><div id="reply" class="reply hidden"><svg viewBox="0 0 24 24"><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Hold to reply</div></div>
+  </div>
+  <div id="settings" class="settings hidden">
+    <div class="stitle">Voice Search</div>
+    <div class="ssub" id="ssub"></div>
+    <div class="srow" data-k="geminiKey"><span>Gemini API key<small>Yours, from Google AI Studio; you pay for your own use</small></span><b></b></div>
+    <div class="srow" data-k="debug"><span>Debug mode<small>Keeps your last 20 requests (audio and text) on the TV</small></span><b></b></div>
+    <div class="srow" data-k="clear"><span>Clear debug data<small></small></span><b></b></div>
+    <div class="srow" data-k="handsFree"><span>Listen for “Hi LG”<small>Talk to the TV without the remote, using the TV’s microphone</small></span><b></b></div>
+    <div class="srow" data-k="muteWhileListening"><span>Mute the TV while listening</span><b></b></div>
+    <div class="skeys">↑ ↓ choose · OK change · Back close</div>
+  </div>
+  <script src="voice.js?v=0.7.0"></script>
+</body>
+</html>

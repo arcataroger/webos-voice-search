@@ -1,0 +1,17 @@
+{
+  "id": "io.github.arcataroger.voicesearch",
+  "version": "0.7.0",
+  "vendor": "local",
+  "type": "web",
+  "main": "index.html",
+  "title": "Voice Search",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "transparent": true,
+  "defaultWindowType": "overlay",
+  "noSplashOnLaunch": true,
+  "spinnerOnLaunch": false,
+  "visible": true,
+  "disableBackHistoryAPI": true,
+  "resolution": "1920x1080"
+}

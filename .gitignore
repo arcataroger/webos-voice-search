@@ -1,0 +1,7 @@
+dist/
+build/
+node_modules/
+*.tmp-*
+tools/results/
+__pycache__/
+site/
