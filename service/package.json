@@ -1,6 +1,6 @@
 {
   "name": "io.github.arcataroger.voicesearch.service",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Voice Search service",
   "main": "service.js",
   "license": "MIT"

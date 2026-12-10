@@ -493,3 +493,18 @@ plus music and smart-home requests), all models fed in parallel
 - Starting earlier would mean touching the RootMyTV chain (don't). Accepting LG's terms would
   also make LG answer "Hi LG" itself, clashing with D14. So: the daemon closes
   firstuse-overlay when it starts, and the window is documented.
+
+### D18. Picking results by voice, and auto-play (2026-12-09)
+- Video results auto-play the selected card after 5 s (a frame fills in around it). Any key, a
+  press of the mic button, or speech heard by the TV mic stops the countdown.
+- After results appear, the TV mic listens for a reply the same way it does after a spoken
+  answer (`tv-followup`, up to 6 s for speech to start). A pick or Back ends that listening.
+  Turn it off with `"resultsByVoice": false` in config.json.
+- The overlay keeps the results on screen during that next request. Gemini gets a
+  `pick_result` function (play / next / previous, with an optional position); the daemon only
+  relays it, because the overlay owns the selection.
+- YouTube's top 12 for a query are reordered by view count (`youtube.view_count` reads
+  "1,234,567 views" and "1.2M views").
+- F19 follow-up: the boot hook is now `00-voicesearch`, run first, and it also starts Input Hook
+  (a second `start` just answers "Started."), so the AI button is ours ~13 s sooner after a
+  restart. `boots.log` records each daemon start with the TV's uptime.

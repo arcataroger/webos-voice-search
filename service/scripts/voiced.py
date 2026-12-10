@@ -170,6 +170,7 @@ def api_key(name='GEMINI_API_KEY', path=None):
 
 
 active = {'tr': None}             # the request in progress (Back cancels it)
+listen_stop = {'t': 0.0}          # a pick or Back at this time ends any listening that started before it
 
 
 def cancel_active():
@@ -330,6 +331,8 @@ class Events:
                     try:
                         body = json.loads(self.rfile.read(int(self.headers.get('content-length') or 0)) or b'{}')
                         if isinstance(body.get('appId'), str) and isinstance(body.get('params') or {}, dict):
+                            screen['results_at'] = 0.0
+                            listen_stop['t'] = time.time()        # something was picked: stop listening for a pick
                             ok = launch(body['appId'], body.get('params') or {})
                             if ok and isinstance(body.get('what'), str):
                                 remember('', 'The user picked from the results: ' + body['what'][:200])
@@ -710,6 +713,11 @@ ASSISTANT_TOOLS = [{'functionDeclarations': [
     {'name': 'search_videos', 'description': 'Find videos on YouTube.', 'parameters': {
         'type': 'OBJECT', 'properties': {'query': {'type': 'STRING', 'description': 'What to search YouTube for.'}},
         'required': ['query']}},
+    {'name': 'pick_result', 'description': 'Act on the results on screen: play one, or move the selection.', 'parameters': {
+        'type': 'OBJECT', 'properties': {
+            'action': {'type': 'STRING', 'enum': ['play', 'next', 'previous']},
+            'position': {'type': 'INTEGER', 'description': 'play: which result, 1 = the leftmost; leave out for the selected one.'}},
+        'required': ['action']}},
     {'name': 'unclear', 'description': 'No clear request was heard.'},
     {'name': 'get_playback_info', 'description': 'Details of what is playing on the TV now: the app, and for '
      "YouTube the video's title, channel,"
@@ -865,6 +873,12 @@ class Assistant:
         if new:
             text += ('\n\nPopular recent titles, many newer than your training. When a description, person or '
                      '"new"/"recent" request matches one of these, prefer it; for recommendations, mix these with lasting favourites:\n' + new)
+        if results_on_screen():
+            text += ('\n\nResults are on screen now (see the last entry below); the first is selected and plays by itself '
+                     'in a few seconds. Requests about them call pick_result: "okay", "yes", "play it", "play that", '
+                     '"that one" -> play; "the second one", "play number three", "the last one" -> play with position; '
+                     '"next", "right", "the next one" -> next; "left", "go back one", "previous" -> previous. A new '
+                     'request ("play cat videos instead", "never mind, open Netflix") is handled as usual.')
         recent = memory_text()
         if recent:
             text += ('\n\nThe last minute of this conversation, oldest first. Use it for follow-ups ("the second one", '
@@ -1166,6 +1180,14 @@ def do_tv_command(a):
     return {'text': 'I can’t do that yet', 'error': True}
 
 
+screen = {'results_at': 0.0}           # when results were last shown (cleared by a launch or Back)
+RESULTS_SHOWN_S = 90                    # the overlay closes untouched results after this long
+
+
+def results_on_screen():
+    return time.time() - screen['results_at'] < RESULTS_SHOWN_S
+
+
 def results_event(query, results, searches, scope=None):
     """What the overlay shows: the query, where it was searched (an app's name, or None for all your
     apps), the results, and buttons that open apps' own search for the query."""
@@ -1233,6 +1255,13 @@ def act(call, cfg):
         return search_videos(a.get('query') if name == 'search_videos' else (a.get('search') or a.get('query')))
     if name == 'search_titles':
         return search_titles(a, cfg)
+    if name == 'pick_result':
+        if not results_on_screen():
+            return 'did', {'text': 'There are no results on screen', 'error': True}
+        pick = {'action': a.get('action') or 'play'}
+        if a.get('position'):
+            pick['position'] = int(a['position'])
+        return 'pick', pick
     if name == 'unclear':
         return 'did', {'text': 'Please say that again'}
     if name == 'play_music':
@@ -1347,6 +1376,8 @@ def remember(said, outcome):
 
 def forget():
     cancel_active()                           # Back: stop whatever is still being answered
+    screen['results_at'] = 0.0
+    listen_stop['t'] = time.time()
     with memory_lock:
         memory['turns'], memory['t'] = [], 0.0
     followup['at'] = 0.0                      # closed with Back: don't listen for a reply
@@ -1792,6 +1823,10 @@ def tv_session(cfg, keys, events, t_start, wake, src, prefill=None):
                 tr.cancel()
                 log('TV mic: the remote was pressed; stopping')
                 return None
+            if listen_stop['t'] > t_start and started is None:
+                tr.cancel()
+                log('TV mic: a result was picked or the overlay closed; stopping')
+                return None
             if started is None and now - t_start > TV_WAIT_S:
                 break
             if started is not None and quiet_since and now - quiet_since > TV_QUIET_S and voiced < 5:
@@ -1838,6 +1873,7 @@ def tv_session(cfg, keys, events, t_start, wake, src, prefill=None):
                     quiet_since = None
                     if run >= 3 and started is None:
                         started = time.time()
+                        events.send('state', {'state': 'speaking'})
                 else:
                     run = 0
                     floor += (rms - floor) * 0.05      # the room's background level
@@ -1936,15 +1972,21 @@ def finish(cfg, tr, events, record):
                 record['result'] = {'kind': kind, 'text': data.get('text'), 'error': data.get('error', False)} if kind == 'did' \
                     else {'kind': kind, 'titles': [r['title'] for r in data.get('results') or []]}
                 log('did: %s' % json.dumps(record['result'], ensure_ascii=False))
-                if call['name'] != 'unclear':
+                if call['name'] not in ('unclear', 'pick_result'):
                     remember(tr.final, results_outcome(data) if kind == 'results'
                              else 'The TV did: %s%s' % (data.get('text') or '', ' (failed)' if data.get('error') else ''))
                 if data.get('press'):
                     press_behind_overlay(events, data.pop('press'))
                     return
+                if kind == 'pick':
+                    events.send('pick', data)
+                    return
                 events.send(kind, data)
                 if kind == 'results':
                     events.send('state', {'state': 'choose'})
+                    if any(r.get('offers') for r in data.get('results') or []):
+                        screen['results_at'] = time.time()
+                        record['_listen'] = True      # listen a few seconds for "play it", "the second one"
                     return
         elif tr.answer or tr.spoke:
             tr.done.wait(180)                 # let the whole spoken answer arrive (a story can be long)
@@ -1985,6 +2027,21 @@ def finish(cfg, tr, events, record):
 LG_VOICE_SCREENS = ('com.webos.app.firstuse-overlay',)
 
 
+BOOTS = DIR + '/boots.log'
+
+
+def note_boot():
+    """Keep a short history of when the daemon starts and how long the TV had been up: a start at an
+    uptime under a few minutes was a full restart, not a wake from standby."""
+    try:
+        up = float(open('/proc/uptime').read().split()[0])
+        old = open(BOOTS).read().splitlines()[-49:] if os.path.exists(BOOTS) else []
+        with open(BOOTS, 'w') as f:
+            f.write('\n'.join(old + ['%s up %d s' % (time.strftime('%Y-%m-%d %H:%M:%S'), up)]) + '\n')
+    except (OSError, ValueError, IndexError):
+        pass
+
+
 def close_lg_voice_screens():
     for app in LG_VOICE_SCREENS:
         r = luna('luna://com.webos.applicationManager/closeByAppId', {'id': app}, 1500)
@@ -2015,6 +2072,7 @@ def main():
         engine = cfg['model'] if cfg.get('stt') == 'gemini' else 'ElevenLabs ' + cfg.get('elevenlabs_model', 'scribe_v3_live')
     log('ready: remote %s, engine: %s' % (cfg['remote'] or '(not found)', engine))
     close_lg_voice_screens()
+    note_boot()
     threading.Thread(target=installed_apps, daemon=True).start()
     threading.Thread(target=refresh_new_titles, args=(cfg.get('country', 'US'),), daemon=True).start()
     claims = Claims()
@@ -2040,6 +2098,8 @@ def main():
                 mute_restore()
             if src != 'remote' and rec and rec.get('answer') and rec.get('_speech_end'):
                 followup['at'] = rec['_speech_end'] + 0.7   # once the answer has finished playing
+            elif rec and rec.get('_listen') and cfg.get('resultsByVoice', True):
+                followup['at'] = time.time() + 0.2          # results on screen: listen for a pick
         except Exception as e:
             log('session failed:', e)
             mute_restore()

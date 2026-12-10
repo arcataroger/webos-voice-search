@@ -50,6 +50,19 @@ def _videos(o):
             yield from _videos(v)
 
 
+def view_count(text):
+    """'1,234,567 views' -> 1234567; '1.2M views' -> 1200000; '3.4K watching' -> 3400; else 0."""
+    m = re.search(r'([\d.,]+)\s*([KMB]?)', (text or '').replace('\u00a0', ' '), re.I)
+    if not m:
+        return 0
+    num = m.group(1).replace(',', '')
+    try:
+        val = float(num)
+    except ValueError:
+        return 0
+    return int(val * {'': 1, 'K': 1e3, 'M': 1e6, 'B': 1e9}[m.group(2).upper()])
+
+
 def search(query, app_name='YouTube', n=12, timeout=6.0):
     body = {'context': {'client': CLIENT}, 'query': query, 'params': VIDEOS_ONLY}
     req = urllib.request.Request(API, data=json.dumps(body).encode(), method='POST',
@@ -70,11 +83,14 @@ def search(query, app_name='YouTube', n=12, timeout=6.0):
         if about.endswith('...'):
             about = about[:-3].rstrip() + '…'
         out.append({'title': title or '?', 'type': 'Video', 'sub': sub, 'about': about, 'wide': True,
+                    'views': view_count(_text(v.get('viewCountText')) or views),
                     'poster': 'https://i.ytimg.com/vi/%s/mqdefault.jpg' % vid,
                     'offers': [{'appId': APP, 'appName': app_name, 'params': {'contentTarget': 'v=' + vid},
                                 'rank': 0, 'deep': True, 'label': ''}]})
         if len(out) >= n:
             break
+    # YouTube's top results are all relevant: of those, the most watched first.
+    out.sort(key=lambda r: -r['views'])
     return out
 
 

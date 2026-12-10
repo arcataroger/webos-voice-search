@@ -93,3 +93,8 @@ canvas { flex: 0 0 auto; width: 300px; height: 84px; }
 .srow.focus small, .srow.focus b { color: #444; }
 .srow.off { opacity: 0.45; }
 .skeys { font-size: 22px; color: rgba(255,255,255,.5); margin: 22px 0 0 8px; }
+/* Auto-play countdown on the selected video: a frame drawn around it over AUTOPLAY_MS. */
+.cd { position: absolute; inset: 0; pointer-events: none; }
+.cd rect { fill: none; stroke: #3ea6ff; stroke-width: 8; stroke-linecap: round; transition-property: stroke-dashoffset; transition-timing-function: linear; }
+.cd .cdn { position: absolute; left: 10px; bottom: 10px; padding: 4px 14px; border-radius: 20px; font-size: 22px; font-weight: 600;
+  background: rgba(0,0,0,.72); color: #fff; }

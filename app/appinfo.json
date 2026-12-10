@@ -1,6 +1,6 @@
 {
   "id": "io.github.arcataroger.voicesearch",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "vendor": "local",
   "type": "web",
   "main": "index.html",

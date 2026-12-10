@@ -49,7 +49,10 @@
     said.textContent = ''; said.className = ''; hint.textContent = 'Listening…';
     replyEl.classList.add('hidden');
     pill.className = 'pill';
-    resultsEl.classList.add('hidden'); R.list = [];
+    // Results on screen: keep them while listening, so "play it" or "the second one" can act on them.
+    R.kept = (state === 'choose' || R.kept) && R.list.length > 0 && !resultsEl.classList.contains('hidden');
+    if (!R.kept) { resultsEl.classList.add('hidden'); R.list = []; stopCountdown(); }
+    else if (src === 'remote') stopCountdown();     // they pressed the button to speak: don't play meanwhile
     stopSpeech();
     state = 'listening'; haveAudio = false;
     for (var i = 0; i < N; i++) { levels[i] = 0; target[i] = 0; }
@@ -69,6 +72,7 @@
     es.addEventListener('answer', function (e) { onAnswer(JSON.parse(e.data)); });
     es.addEventListener('speech', function (e) { onSpeech(JSON.parse(e.data)); });
     es.addEventListener('results', function (e) { onResults(JSON.parse(e.data)); });
+    es.addEventListener('pick', function (e) { onPick(JSON.parse(e.data)); });
     es.addEventListener('status', function (e) {   // looking something up before answering ("Describing the current video…")
       state = 'thinking'; hint.textContent = ' · ' + JSON.parse(e.data).text;
     });
@@ -91,6 +95,7 @@
       if (!said.textContent) hint.textContent = 'One moment…';
     } else if (s.state === 'done') {
       saveAgc();
+      if (R.kept && state !== 'did' && state !== 'answer' && state !== 'error') { backToResults(); return; }
       if (state === 'answer') { closeAfterSpeech(); return; }
       if (state === 'did') return;            // its own timer
       if (state !== 'error') state = 'done';
@@ -98,7 +103,10 @@
     } else if (s.state === 'choose') {          // titles on screen: wait for the user
       saveAgc();
       closeSoon(90000);
+    } else if (s.state === 'speaking') {        // the TV mic heard speech start: don't auto-play over it
+      stopCountdown();
     } else if (s.state === 'cancel') {          // a press too short to be speech
+      if (R.kept) { backToResults(); return; }
       close('cancel');
     } else if (s.state === 'hint') {            // several quick taps: how to use it
       state = 'hint';
@@ -117,7 +125,14 @@
 
   // ---------- what the assistant did ----------
 
+  function dropKept() {                       // something else was asked: the old results go
+    if (!R.kept) return;
+    R.kept = false; R.list = []; stopCountdown();
+    resultsEl.classList.add('hidden');
+  }
+
   function onDid(d) {                         // "Volume up", "Opening YouTube", "Music isn't set up yet"
+    dropKept();
     state = 'did';
     pill.classList.add('did');
     if (d.error) pill.classList.add('error');
@@ -127,6 +142,7 @@
   }
 
   function onAnswer(d) {                      // a spoken answer: its words, as they arrive; all of them at the end
+    dropKept();
     state = 'answer';
     pill.classList.add('answer');
     said.className = 'final'; hint.textContent = '';
@@ -259,6 +275,7 @@
 
   function onResults(d) {
     state = 'choose';
+    R.kept = false; stopCountdown();
     R.list = (d.results || []).filter(function (r) { return r && !r.more; });
     R.searches = d.searches || [];
     R.card = 0; R.chip = 0; R.search = 0; R.scroll = 0;
@@ -302,6 +319,68 @@
     fitEnd(said.textContent || d.query || '');
     try { if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate(); } catch (e) {}
     renderResults();
+    if (wide) startCountdown();                 // videos: the first plays by itself unless they choose
+  }
+
+  // ---------- auto-play countdown, and picks said out loud ----------
+  // Videos only: a frame fills in around the selected card over AUTOPLAY_MS, then it plays. Any
+  // key, the remote's mic button or speech heard by the TV mic stops it.
+
+  var AUTOPLAY_MS = 5000;
+  var CD = { el: null, timer: 0, tick: 0 };
+
+  function startCountdown() {
+    stopCountdown();
+    var c = cardsEl.children[R.card], r = R.list[R.card];
+    if (!c || !r || !r.offers[0]) return;
+    var w = c.offsetWidth, h = c.offsetHeight, inset = 4;
+    var el = document.createElement('div'); el.className = 'cd';
+    el.innerHTML = '<svg width="' + w + '" height="' + h + '"><rect x="' + inset + '" y="' + inset + '" width="' + (w - 2 * inset) +
+      '" height="' + (h - 2 * inset) + '" rx="13" ry="13" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"/></svg>' +
+      '<div class="cdn"></div>';
+    c.appendChild(el);
+    var rect = el.querySelector('rect'), num = el.querySelector('.cdn'), end = Date.now() + AUTOPLAY_MS;
+    void rect.getBoundingClientRect();
+    rect.style.transitionDuration = AUTOPLAY_MS + 'ms';
+    rect.setAttribute('stroke-dashoffset', '0');
+    rect.style.strokeDashoffset = '0';
+    function label() { num.textContent = 'Playing in ' + Math.max(1, Math.ceil((end - Date.now()) / 1000)); }
+    label();
+    CD.el = el;
+    CD.tick = setInterval(label, 200);
+    CD.timer = setTimeout(function () {
+      stopCountdown();
+      var x = R.list[R.card];
+      if (x && x.offers[0] && !resultsEl.classList.contains('hidden')) launchOffer(x.offers[0], 'Opening ' + x.title);
+    }, AUTOPLAY_MS);
+  }
+
+  function stopCountdown() {
+    clearTimeout(CD.timer); clearInterval(CD.tick);
+    if (CD.el && CD.el.parentNode) CD.el.parentNode.removeChild(CD.el);
+    CD.el = null;
+  }
+
+  function backToResults() {                   // the follow-up heard nothing: the results stay up
+    R.kept = false; state = 'choose';
+    pill.className = 'pill did';
+    hint.textContent = '';
+    closeSoon(90000);
+  }
+
+  function onPick(d) {                         // "play it", "the second one", "next"
+    R.kept = false; state = 'choose';
+    stopCountdown();
+    resultsEl.classList.remove('hidden');
+    pill.className = 'pill did'; hint.textContent = '';
+    R.row = 0;
+    if (d.action === 'next') { if (R.card < R.list.length - 1) R.card++; R.chip = 0; renderResults(); closeSoon(90000); return; }
+    if (d.action === 'previous') { if (R.card > 0) R.card--; R.chip = 0; renderResults(); closeSoon(90000); return; }
+    if (d.position) R.card = Math.max(0, Math.min(R.list.length - 1, d.position < 0 ? R.list.length + d.position : d.position - 1));
+    renderResults();
+    var r = R.list[R.card];
+    if (r && r.offers[0]) launchOffer(r.offers[0], 'Opening ' + r.title);
+    else closeSoon(90000);
   }
 
   function renderResults() {
@@ -432,6 +511,7 @@
     P = { chunks: 0, audio_s: 0, gaps: 0, errors: [] };
     pill.classList.add('hidden');
     resultsEl.classList.add('hidden');
+    stopCountdown(); R.kept = false;
     stopSpeech();
     letSleep();
     if (es) { es.close(); es = null; }
@@ -702,7 +782,7 @@
     if (SV.open && SV.editing && e.keyCode !== 13 && e.keyCode !== 38 && e.keyCode !== 40) return;   // typing in the key field
     if (e.keyCode === 461 || e.keyCode === 27 || e.keyCode === 8) { e.preventDefault(); closeSettings(); forget(); close('back'); return; }
     if (SV.open) { e.preventDefault(); settingsKey(e.keyCode); return; }
-    if (state === 'choose' && (R.list.length || R.searches.length)) { e.preventDefault(); resultsKey(e.keyCode); }
+    if ((state === 'choose' || R.kept) && (R.list.length || R.searches.length)) { e.preventDefault(); stopCountdown(); resultsKey(e.keyCode); }
   });
 
   // For testing in a desktop browser: window.__voice.show('text', 'interim'|'final')

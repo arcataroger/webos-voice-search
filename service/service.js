@@ -24,7 +24,11 @@ const LOG = '/tmp/voicesearch.log';
 const REMAPPER = '/home/root/.config/remapper';
 const PLUGIN = REMAPPER + '/plugins/' + ID + '.json';
 const INIT_D = '/var/lib/webosbrew/init.d';
-const BOOT_HOOK = INIT_D + '/voicesearch';
+// Named to run first: Homebrew runs these in name order about 35 s after a cold boot, and until
+// Input Hook is up the AI button goes to LG, which offers its voice terms (FINDINGS F19).
+const BOOT_HOOK = INIT_D + '/00-voicesearch';
+const OLD_BOOT_HOOK = INIT_D + '/voicesearch';
+const INPUTHOOK_SERVICE = '/media/developer/apps/usr/palm/services/org.webosbrew.inputhook.service';
 const SETTABLE = ['engine', 'live_model', 'googleSearch', 'country', 'muteWhileListening', 'handsFree', 'liveWords', 'debug', 'stt', 'elevenlabs_model', 'model', 'languages', 'vocabulary', 'remote'];
 // Debug data: each press's audio and record (debug mode), plus the old recordings folder.
 const DEBUG_DIRS = [DIR + '/debug', DIR + '/recordings'];
@@ -122,7 +126,11 @@ function install() {
   if (fs.existsSync(INIT_D)) {
     writeAtomic(BOOT_HOOK,
       '#!/bin/sh\n# Voice Search: start the push-to-talk daemon with the TV.\n' +
+      '# Start Input Hook first too (its own hook runs later; starting twice is harmless), so the AI\n' +
+      '# button is ours as early as possible after a restart.\n' +
+      '[ -d ' + INPUTHOOK_SERVICE + ' ] && (luna-send -n 1 luna://org.webosbrew.inputhook.service/start \'{}\' </dev/null >/dev/null 2>&1 &)\n' +
       '[ -f ' + DAEMON + ' ] && (python3 ' + DAEMON + ' >> ' + LOG + ' 2>&1 </dev/null &)\n', 0o755);
+    try { fs.unlinkSync(OLD_BOOT_HOOK); } catch (e) {}
   }
   return changed;
 }

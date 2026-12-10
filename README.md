@@ -13,8 +13,11 @@ Then the TV does what you asked:
   every title by that name, closest match first; one that's unambiguous and on
   a subscription you have just plays.
 - **Videos** ("play cat videos", "cat videos on YouTube") show YouTube
-  results. Every list ends with a card that opens the app's own search
-  (YouTube, Netflix) for more.
+  results, most watched first. A frame fills in around the first one and it
+  plays after 5 seconds unless you pick another. For those few seconds you can
+  also just say "play it", "the second one", "next" or "left" (the TV's
+  microphone listens briefly), or hold the button and say it. Every list ends
+  with a card that opens the app's own search (YouTube, Netflix) for more.
 - **Questions** get a short spoken answer.
 
 ![A spoken answer](docs/images/answer.jpg)
