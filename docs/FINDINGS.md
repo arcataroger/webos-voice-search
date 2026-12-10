@@ -471,3 +471,25 @@ plus music and smart-home requests), all models fed in parallel
 - Checked with tools/prompt-check.py (it answers the call with a real video's details): topic,
   channel, time left, current chapter, upload date and likes were right; "what song is this?"
   got "I don't have information about the song" instead of a guess.
+
+### F18. Stray answers (often Spanish) after a quick press or Back (2026-12-09)
+- Symptom: after closing an answer with Back, or a press too short or quiet to count, the next
+  request sometimes got an unrelated spoken answer, usually in Spanish.
+- Cause: the no-speech and quick-press paths cancel the assistant, but a cancel that came before
+  its Gemini Live connection was up did nothing (no socket to close yet). The connection then
+  opened, saw `ended`, sent activityEnd, and Gemini answered near-silence: it makes something up,
+  often in Spanish (F14). That answer streamed into the shared event stream and played in the
+  next request's overlay (log: `assistant: speaking (-1 ms after release)`, -1 = no release).
+  Back also only cleared memory, so an answer still arriving kept streaming.
+- Fix: a cancel before connecting aborts the session without sending anything; each request's
+  transcriber sends through a view of the events bound to its own session (later sends dropped);
+  a new request or Back cancels any request still running.
+
+### F19. LG's voice terms screen right after a full restart (2026-12-09)
+- Homebrew's startup hooks (Input Hook, this daemon) run about 50 s after a cold boot
+  (`run-parts /var/lib/webosbrew/init.d` near the end of startup.sh). Until then the AI button
+  goes to LG, which, with its voice terms off, shows an alert and then
+  `com.webos.app.firstuse-overlay` (launched by voiceconductor). Standby/wake isn't affected.
+- Starting earlier would mean touching the RootMyTV chain (don't). Accepting LG's terms would
+  also make LG answer "Hi LG" itself, clashing with D14. So: the daemon closes
+  firstuse-overlay when it starts, and the window is documented.

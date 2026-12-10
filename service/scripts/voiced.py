@@ -169,9 +169,26 @@ def api_key(name='GEMINI_API_KEY', path=None):
     return ''
 
 
+active = {'tr': None}             # the request in progress (Back cancels it)
+
+
+def cancel_active():
+    tr = active['tr']
+    if tr and not tr.done.is_set():
+        tr.cancelled = True
+        tr.cancel()
+
+
 def make_transcriber(cfg, events):
     """The configured engine: the Gemini Live assistant ("engine": "live", the default), or a
     words-only transcriber ("stt": "elevenlabs" or "gemini"); or None and a reason."""
+    cancel_active()
+    tr, why = _make_transcriber(cfg, events.bound())
+    active['tr'] = tr
+    return tr, why
+
+
+def _make_transcriber(cfg, events):
     if cfg.get('engine', 'live') == 'live':
         key = api_key()
         return (Assistant(cfg, key, events), '') if key else (None, 'No Gemini API key on the TV (' + KEYFILE + ')')
@@ -250,6 +267,7 @@ class Events:
 
     def new_session(self):
         with self.lock:
+            self.gen = getattr(self, 'gen', 0) + 1
             self.session = []
             self.t0 = time.time()
             self.connected = False
@@ -264,6 +282,11 @@ class Events:
                 self.session.append(msg)
             for q in self.clients:
                 q.put_nowait(msg)
+
+    def bound(self):
+        """This session's events: anything a finished or cancelled request sends later is dropped,
+        so a late answer can't land in the next request's overlay."""
+        return SessionEvents(self)
 
     def handler(events):
         class H(http.server.BaseHTTPRequestHandler):
@@ -371,6 +394,18 @@ class Events:
 
 
 # ---------- a small WebSocket client (for Gemini Live) ----------
+
+class SessionEvents:
+    def __init__(self, events):
+        self.events, self.gen = events, getattr(events, 'gen', 0)
+
+    def __getattr__(self, name):
+        return getattr(self.events, name)
+
+    def send(self, name, data, keep=True):
+        if getattr(self.events, 'gen', 0) == self.gen:
+            self.events.send(name, data, keep)
+
 
 class WS:
     def __init__(self, host, path, headers=None):
@@ -857,6 +892,8 @@ class Assistant:
     def run(self):
         try:
             self.ws = self.connect()
+            if getattr(self, 'cancelled', False):
+                return                        # cancelled while connecting: never ask about nothing
             self.ws.send(json.dumps({'realtimeInput': {'activityStart': {}}}))
             with self.lock:
                 for chunk in self.pending:
@@ -867,7 +904,7 @@ class Assistant:
                     self.ws.send(json.dumps({'realtimeInput': {'activityEnd': {}}}))
             while True:
                 text = self.ws.recv()
-                if text is None:
+                if text is None or getattr(self, 'cancelled', False):
                     break
                 m = json.loads(text)
                 if m.get('error'):
@@ -975,6 +1012,7 @@ class Assistant:
                     self.error = str(e)
 
     def cancel(self):
+        self.cancelled = True
         self.ended = True
         if self.words:
             self.words.cancel()
@@ -1308,6 +1346,7 @@ def remember(said, outcome):
 
 
 def forget():
+    cancel_active()                           # Back: stop whatever is still being answered
     with memory_lock:
         memory['turns'], memory['t'] = [], 0.0
     followup['at'] = 0.0                      # closed with Back: don't listen for a reply
@@ -1909,6 +1948,10 @@ def finish(cfg, tr, events, record):
                     return
         elif tr.answer or tr.spoke:
             tr.done.wait(180)                 # let the whole spoken answer arrive (a story can be long)
+            if getattr(tr, 'cancelled', False):
+                record['interrupted'] = 'closed with Back'
+                log('answer stopped (closed with Back)')
+                return
             if getattr(tr, 'barged', False):
                 record['interrupted'] = 'while answering'
                 remember(tr.final, 'You started answering: "%s" (the user interrupted you)' % tr.answer.strip())
@@ -1937,6 +1980,18 @@ def finish(cfg, tr, events, record):
     events.send('state', {'state': 'done'})
 
 
+# Right after a full restart the AI button reaches LG for the ~50 s before Homebrew's startup
+# hooks run, and with LG's voice terms off LG offers its terms screen (FINDINGS). Close it.
+LG_VOICE_SCREENS = ('com.webos.app.firstuse-overlay',)
+
+
+def close_lg_voice_screens():
+    for app in LG_VOICE_SCREENS:
+        r = luna('luna://com.webos.applicationManager/closeByAppId', {'id': app}, 1500)
+        if '"returnValue":true' in r.replace(' ', ''):
+            log('closed LG\'s %s (the AI button reached LG before this started)' % app)
+
+
 def main():
     lock = open(LOCK, 'w')
     try:
@@ -1959,6 +2014,7 @@ def main():
     else:
         engine = cfg['model'] if cfg.get('stt') == 'gemini' else 'ElevenLabs ' + cfg.get('elevenlabs_model', 'scribe_v3_live')
     log('ready: remote %s, engine: %s' % (cfg['remote'] or '(not found)', engine))
+    close_lg_voice_screens()
     threading.Thread(target=installed_apps, daemon=True).start()
     threading.Thread(target=refresh_new_titles, args=(cfg.get('country', 'US'),), daemon=True).start()
     claims = Claims()
