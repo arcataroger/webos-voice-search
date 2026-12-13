@@ -515,3 +515,48 @@ plus music and smart-home requests), all models fed in parallel
   Input Hook (measured: 39.12 s vs 39.23 s after boot), so on a full restart it found no logs
   and ignored every press until it was restarted. Standby/wake didn't show it.
 - Fix (0.8.1): `KeyLog` looks for new hook logs every second and reads a new one from its start.
+
+### F21. Apps' own voice search: `inAppVoiceIntent` launch templates (2026-12-12)
+- Apps declare how LG's assistant hands them a request (`getAppInfo` → `inAppVoiceIntent`).
+  LG fills in `$INTENT`, `$INTENT_PARAM`, `$LANG_CODE` and relaunches the app with it.
+  On this TV:
+  - YouTube (`youtube.leanback.v4`): `{"target":{"intent":…,"intentParam":…,"languageCode":…}}`
+  - Netflix: `{"intent":…,"intentParam":…,"languageCode":…}`
+  - Apple TV: `{"contentTarget":{"intent":…,…},"voiceConfig":{"supportedIntent":["SearchContent","PlayContent"]}}`
+  - Peacock, HBO Max, Spotify: only `deeplinkingParams`, no voice template.
+- Tested with `applicationManager/launch`, no LG cloud or voice terms needed:
+  - YouTube + `SearchContent` "cat videos" → its own "Search results for cat videos" page.
+  - Netflix + `SearchContent` "godzilla" → its search page with the query typed in (Netflix
+    was already open; the same as the `search=…&source_type=4` link above).
+  - YouTube + `PlayContent` "lofi hip hop radio" → the same search results; nothing plays.
+  - Netflix + `PlayContent` "godzilla minus one" → opens the title and starts playing it at
+    once (resumes where the profile left off).
+  - Netflix + `PlayContent` "Stranger Things" (a series, not in progress) → its title page,
+    then it starts the next episode by itself within ~15 s.
+  - Netflix + `PlayContent` "severance" (not on Netflix) → its search page for it; nothing plays.
+  - Apple TV ignores its own template, cold or warm, and a `voiceCommand` param too (its
+    binary turns `voiceCommand` into `search_content`, but nothing showed). Its deep link
+    works: `{"contentTarget":"https://tv.apple.com/search?searchParam=<query>"}` → its search
+    page with the query typed in.
+- Screenshots of this: protected video is black, so "playing" shows as Netflix's rating card.
+
+### D19. Searching inside YouTube, Netflix and Apple TV (2026-12-12)
+- When one of them is on screen, the prompt says it has its own search, and "search for / find /
+  look up X" calls `search_in_app`: the app gets its own request (`youtube.IN_APP`, F21) and
+  shows its own results. The overlay just says "Searching <app> for X".
+- "Play / watch X" is unchanged (our catalog and overlay, with views sort, countdown and voice
+  picks), with one exception: a single exact match on Netflix, while Netflix is open, is sent as
+  Netflix's `PlayContent`, which starts it (the `m=<id>` link only opens its page).
+- The "Search <app>" cards keep the old links: those launch an app cold, and the intents were
+  only tested with the app already open.
+
+### F22. Results vanished as soon as the TV mic listened for a pick (2026-12-12)
+- Seen on the TV: results flashed up, went away, and the overlay sat on "Listening…"; saying the
+  request again repeated it. 0.8.0's voice picks had only been tried in a desktop browser.
+- Cause: a new request's first event (`state: listening`) goes to every open connection, so the
+  overlay still showing the results got it *before* the daemon relaunched it for the new request.
+  That moved `state` off 'choose', and `start()` only kept results when state was 'choose', so it
+  hid them. A remote press over results did the same.
+- Fix (0.9.0): `start()` keeps results whenever they are on screen (ones that should go, after an
+  action or an answer, are already hidden). Checked by replaying the real event order to the
+  overlay in Playwright: follow-up, nothing heard, and remote press + "the second one".

@@ -50,7 +50,9 @@
     replyEl.classList.add('hidden');
     pill.className = 'pill';
     // Results on screen: keep them while listening, so "play it" or "the second one" can act on them.
-    R.kept = (state === 'choose' || R.kept) && R.list.length > 0 && !resultsEl.classList.contains('hidden');
+    // Go by what's showing, not by state: the daemon's "listening" for this request reaches the old
+    // connection before this relaunch, so state has already left 'choose' (FINDINGS F22).
+    R.kept = R.list.length > 0 && !resultsEl.classList.contains('hidden');
     if (!R.kept) { resultsEl.classList.add('hidden'); R.list = []; stopCountdown(); }
     else if (src === 'remote') stopCountdown();     // they pressed the button to speak: don't play meanwhile
     stopSpeech();
@@ -318,8 +320,24 @@
     said.className = 'final'; hint.textContent = '';
     fitEnd(said.textContent || d.query || '');
     try { if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate(); } catch (e) {}
+    reserveDetail();
     renderResults();
     if (wide) startCountdown();                 // videos: the first plays by itself unless they choose
+  }
+
+  // The panel is anchored at the bottom, so a taller detail (a description, "Also on") would push
+  // everything above it up as the focus moves. Give the detail area the height of the tallest one
+  // in this list, so the panel keeps one size while you move through it.
+  function reserveDetail() {
+    var detail = document.getElementById('detail'), keep = R.card, max = 0;
+    detail.style.height = '';
+    for (var i = 0; i < R.list.length; i++) {
+      R.card = i;
+      renderResults();
+      max = Math.max(max, detail.offsetHeight);
+    }
+    R.card = keep;
+    if (max) detail.style.height = max + 'px';
   }
 
   // ---------- auto-play countdown, and picks said out loud ----------

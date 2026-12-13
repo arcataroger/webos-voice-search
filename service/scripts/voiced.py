@@ -718,6 +718,10 @@ ASSISTANT_TOOLS = [{'functionDeclarations': [
             'action': {'type': 'STRING', 'enum': ['play', 'next', 'previous']},
             'position': {'type': 'INTEGER', 'description': 'play: which result, 1 = the leftmost; leave out for the selected one.'}},
         'required': ['action']}},
+    {'name': 'search_in_app', 'description': "Search inside the app on screen, with the app's own search page. "
+     'Only when these instructions say the app on screen has its own search.',
+     'parameters': {'type': 'OBJECT', 'properties': {'query': {'type': 'STRING', 'description': 'The words to search for.'}},
+                    'required': ['query']}},
     {'name': 'unclear', 'description': 'No clear request was heard.'},
     {'name': 'get_playback_info', 'description': 'Details of what is playing on the TV now: the app, and for '
      "YouTube the video's title, channel,"
@@ -869,6 +873,11 @@ class Assistant:
         if app:
             name = (installed_cache['apps'] or {}).get(app) or app
             text += '\nOn screen now: %s. %s' % (name, apps.describe(app))
+            if app in youtube.IN_APP:
+                text += (' %s has its own search: when the user asks to search, find or look something up '
+                         '("search for Godzilla", "find cooking videos", "look up Taylor Swift") and names no other '
+                         'app, call search_in_app. Requests to play or watch something still use search_titles or '
+                         'search_videos as usual.' % name)
         new = new_titles_text()
         if new:
             text += ('\n\nPopular recent titles, many newer than your training. When a description, person or '
@@ -1210,6 +1219,24 @@ def search_videos(q):
     return results_event(q, results, [youtube.search_offer(youtube.APP, apps[youtube.APP], q)], apps[youtube.APP])
 
 
+def lang_code(cfg):
+    return (cfg.get('languages') or ['en-US'])[0]
+
+
+def search_in_app(q, cfg):
+    """The app on screen searches for q itself, on its own search page (FINDINGS F21)."""
+    app, q = current_app.get('id') or '', (q or '').strip()
+    f = youtube.IN_APP.get(app)
+    if not f:
+        return 'did', {'text': 'This app can’t be searched by voice', 'error': True}
+    if not q:
+        return 'did', {'text': 'Please say that again'}
+    name = installed_apps().get(app) or app
+    if launch(app, f(q, lang_code(cfg)), follow=False):
+        return 'did', {'text': 'Searching %s for %s' % (name, q)}
+    return 'did', {'text': 'Couldn’t search %s' % name, 'error': True}
+
+
 def search_titles(a, cfg):
     apps = installed_apps()
     t = time.time()
@@ -1235,7 +1262,12 @@ def search_titles(a, cfg):
     same_name = [r for r in results if catalog.norm(r['title']) == catalog.norm(results[0]['title'])]
     if (a.get('kind') == 'title' and len(titles) == 1 and best and best['rank'] <= 1 and len(same_name) == 1
             and catalog.similarity(titles[0], results[0]['title']) >= 0.9 and (not prefer or best['appId'] == prefer)):
-        if launch(best['appId'], best['params']):
+        params = best['params']
+        if best['appId'] == 'netflix' and current_app.get('id') == 'netflix':
+            # Netflix's own play intent starts the title; its link only opens the title page (F21).
+            # Tested with Netflix already open; a title it lacks falls back to its search page.
+            params = youtube.IN_APP['netflix'](results[0]['title'], lang_code(cfg), 'PlayContent')
+        if launch(best['appId'], params, follow=params is best['params']):
             return 'did', {'text': 'Playing %s on %s' % (results[0]['title'], best['appName'])}
     return results_event(query, results, searches, scope)
 
@@ -1255,6 +1287,8 @@ def act(call, cfg):
         return search_videos(a.get('query') if name == 'search_videos' else (a.get('search') or a.get('query')))
     if name == 'search_titles':
         return search_titles(a, cfg)
+    if name == 'search_in_app':
+        return search_in_app(a.get('query'), cfg)
     if name == 'pick_result':
         if not results_on_screen():
             return 'did', {'text': 'There are no results on screen', 'error': True}

@@ -18,6 +18,10 @@ Then the TV does what you asked:
   also just say "play it", "the second one", "next" or "left" (the TV's
   microphone listens briefly), or hold the button and say it. Every list ends
   with a card that opens the app's own search (YouTube, Netflix) for more.
+- **Inside YouTube, Netflix or Apple TV**, "search for Godzilla" or "find
+  cooking videos" runs that app's own search, as LG's assistant would. "Play"
+  works as everywhere else; a Netflix title, asked for while Netflix is open,
+  starts playing right away.
 - **Questions** get a short spoken answer.
 
 ![A spoken answer](docs/images/answer.jpg)
@@ -79,7 +83,8 @@ this way.
 - **Assistant:** each press opens one Gemini Live session (`gemini-3.8-live`).
   It gets the audio as it arrives and returns the live transcript, then
   either a function call (`tv_command`, `open_app`, `search_titles`,
-  `search_videos`, `play_music`, `home_control`) or a spoken answer.
+  `search_videos`, `search_in_app`, `pick_result`, `play_music`, `home_control`)
+  or a spoken answer.
 - **Actions:** `voiced.py` carries out the command: keys through Remote
   Remapper's `keyd.py`, volume and mute through `com.webos.audio`, apps
   through `applicationManager/launch`. Music and home control are recognised

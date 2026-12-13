@@ -25,6 +25,16 @@ SEARCH_LINKS = {
 }
 
 
+# Search inside an app that is already open, the way LG's assistant hands it a request (its
+# inAppVoiceIntent, FINDINGS F21). Apple TV ignores its own template; its search link works.
+IN_APP = {
+    APP: lambda q, lang, intent='SearchContent': {'target': {'intent': intent, 'intentParam': q, 'languageCode': lang}},
+    'netflix': lambda q, lang, intent='SearchContent': {'intent': intent, 'intentParam': q, 'languageCode': lang},
+    'com.apple.appletv': lambda q, lang, intent='SearchContent': {
+        'contentTarget': 'https://tv.apple.com/search?searchParam=' + urllib.parse.quote(q)},
+}
+
+
 def search_offer(app_id, app_name, q):
     """An offer that opens app_id's own search for q, or None if we don't know how."""
     f = SEARCH_LINKS.get(app_id)
