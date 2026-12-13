@@ -508,3 +508,10 @@ plus music and smart-home requests), all models fed in parallel
 - F19 follow-up: the boot hook is now `00-voicesearch`, run first, and it also starts Input Hook
   (a second `start` just answers "Started."), so the AI button is ours ~13 s sooner after a
   restart. `boots.log` records each daemon start with the TV's uptime.
+
+### F20. The AI button did nothing after a restart: key logs that didn't exist yet (2026-12-12)
+- The daemon finds presses by reading the end of Input Hook's `/tmp/lginput-hook-*.log`. It
+  used to list those files once, at start. With the D18 boot order the daemon starts *before*
+  Input Hook (measured: 39.12 s vs 39.23 s after boot), so on a full restart it found no logs
+  and ignored every press until it was restarted. Standby/wake didn't show it.
+- Fix (0.8.1): `KeyLog` looks for new hook logs every second and reads a new one from its start.

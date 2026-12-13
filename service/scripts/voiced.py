@@ -1274,14 +1274,34 @@ def act(call, cfg):
 # ---------- the key log ----------
 
 class KeyLog:
+    """Key presses, read from the end of Input Hook's logs. At boot the daemon can start before
+    Input Hook has created them (F20), so look for new ones every second."""
+    RESCAN_S = 1.0
+
     def __init__(self):
         self.files = {}
-        for n in os.listdir(LOG_DIR):
-            if n.startswith('lginput-hook-') and n.endswith('.log'):
-                p = os.path.join(LOG_DIR, n)
-                self.files[p] = os.path.getsize(p)
+        self.scanned = 0.0
+        self.scan(at_end=True)
+
+    def scan(self, at_end=False):
+        self.scanned = time.time()
+        try:
+            names = os.listdir(LOG_DIR)
+        except OSError:
+            return
+        for n in names:
+            p = os.path.join(LOG_DIR, n)
+            if n.startswith('lginput-hook-') and n.endswith('.log') and p not in self.files:
+                try:
+                    self.files[p] = os.path.getsize(p) if at_end else 0   # a new log: all of it is new
+                except OSError:
+                    continue
+                if not at_end:
+                    log('key log: now reading ' + n)
 
     def events(self):
+        if time.time() - self.scanned >= self.RESCAN_S:
+            self.scan()
         out = []
         for p, off in list(self.files.items()):
             try:
